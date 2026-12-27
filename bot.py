@@ -71,7 +71,7 @@ SEED_NOTIONAL = 150.0        # bootstrap tape position per symbol
 MAX_SYMBOL_FRAC = 0.04       # per-symbol target cap, fraction of equity
 MAX_GROSS_FRAC = 0.15        # gross exposure cap, fraction of equity
 MAX_ORDER_FRAC = 0.20        # single-order cap (platform limit 0.25)
-REBALANCE_MIN_USD = 250.0    # ignore smaller gaps to target
+REBALANCE_MIN_USD = 150.0    # ignore smaller gaps to target
 STOP_PCT = 0.025             # per-position adverse-move stop
 COOLDOWN_SEC = 2 * 3600      # symbol cooldown after a stop
 DAY_HALT_PCT = -0.0030       # UTC-day loss halt, fraction of day-start equity
@@ -225,7 +225,7 @@ class Bot:
             payload["notional"] = f"{notional:.2f}"
         self.state["orders_sent"] += 1
         status, body = self.client.call("POST", "/v1/orders", payload)
-        if status in (200, 201):
+        if 200 <= status < 300:
             self.state["orders_ok"] += 1
             log(f"order ok {payload['client_order_id']} {side} {symbol} "
                 f"{payload.get('qty', payload.get('notional'))} -> "
@@ -243,7 +243,7 @@ class Bot:
             payload["client_order_id"] = self._next_tag()
             self.state["orders_sent"] += 1
             status, body = self.client.call("POST", "/v1/orders", payload)
-            if status in (200, 201):
+            if 200 <= status < 300:
                 self.state["orders_ok"] += 1
                 log(f"order ok(day) {payload['client_order_id']} {side} {symbol}")
                 return True
@@ -342,7 +342,7 @@ class Bot:
             qty = fnum(pos.get("qty"))
             current = position_notional(sym)
             mark = marks.get(sym, 0.0)
-            entry = fnum(pos.get("avg_entry_price") or pos.get("average_price")
+            entry = fnum(pos.get("avg_cost") or pos.get("avg_entry_price") or pos.get("average_price")
                          or pos.get("entry_price"))
             # Per-position stop before any rebalance.
             if qty and entry > 0 and mark > 0:
