@@ -58,6 +58,30 @@ toward the $150 seed and flip HYPE from its seed long toward a
 vol-scaled short — real tagged orders from the first cycle, with the
 same caps that made v1 safe.
 
+## Tag-gate arithmetic
+
+Resubmitting under a new commit re-bases the tagging gate: every
+order already accepted under earlier commits becomes foreign to the
+new tag. With 16 such orders on the book, the deadline share
+`tagged / accepted >= 0.80` needs at least 64 orders tagged with the
+v2 commit (64 / 80 = 0.800 exactly; 63 / 79 = 0.797 fails). The
+simulated first two v2 cycles already place 6 of them — four seed
+trims, the HYPE long close, and the HYPE short — leaving 58 to find
+over roughly 1,870 remaining five-minute cycles, about one tagged
+order per 29 cycles. The $40 deadband is sized for exactly that
+cadence: at the 4% symbol cap, a 0.01 move in a symbol's score moves
+its target by about $40, and five symbols drifting independently
+cross that band far more often than once per 29 cycles in any tape
+with real movement, while a perfectly flat tape correctly produces
+no churn and no fee bleed. The bot logs a tag-health note every cycle
+so the share can be watched instead of discovered at the deadline.
+Deliberately, the strategy never places orders merely to dilute the
+denominator: wash-style churn would pay fees and funding against the
+same daily splits that MPPM(gamma = 10) scores, trading a certain
+small loss for gate cosmetics. If the tape stays dead flat for days,
+the right response is a measured parameter iteration with the score
+series as evidence — which is why scores are now logged every cycle.
+
 ## Layout
 
 - `main.py` — sandbox entrypoint: copies `PREDICTED.json` to

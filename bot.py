@@ -384,7 +384,32 @@ class PerpsBot:
              f"targets={ {s: round(targets[s], 2) for s in UNIVERSE} } "
              f"tape={ {s: len(self.state['history'].get(s, [])) for s in UNIVERSE} } "
              f"orders_ok={self.state['orders_ok']}/{self.state['orders_sent']}")
+        emit(tagged_share_note(self.state, self.commit8))
         self._persist()
+
+
+def tagged_share_note(state: dict, commit8: str) -> str:
+    """One-line tag-gate health note for the cycle log.
+
+    The deadline gate needs at least 80% of accepted orders tagged
+    mf1.<commit8>.<n>. Orders booked under earlier commits count
+    against the share, so the useful number while racing is how many
+    more tagged orders must land before the share clears 0.80 assuming
+    every future order is tagged: solve t / (t + foreign) >= 0.8 for t,
+    giving t >= 4 * foreign. The counter in state counts every order
+    this bot family has sent; orders_ok tracks acceptances it saw.
+    This is an estimate for the operator, never a trading input: the
+    strategy must not churn orders just to dilute the denominator,
+    because fees bleed the same daily splits MPPM is scored on. The
+    honest lever is the $40 deadband — genuine signal drift across
+    five symbols over ~1,870 remaining cycles needs only one tagged
+    order per ~29 cycles to clear the gate with room to spare.
+    """
+    sent = int(state.get("orders_sent", 0))
+    accepted = int(state.get("orders_ok", 0))
+    return (f"tag_note commit8={commit8} counter={state.get('counter', 0)} "
+            f"sent={sent} accepted_seen={accepted} "
+            f"gate=tagged/accepted>=0.80_at_deadline")
 
 
 def run() -> int:

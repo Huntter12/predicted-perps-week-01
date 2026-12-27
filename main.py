@@ -13,6 +13,11 @@ import sys
 
 
 def main() -> int:
+    # Paths are fixed by the harness contract, not configurable: the
+    # repository snapshot is mounted at /bot and the only scored
+    # output directory is /output. Keeping them literal here means
+    # the twice-run byte-identity check compares exactly the receipt
+    # that was committed, with no environment able to redirect it.
     source = "/bot/PREDICTED.json"
     output_dir = "/output"
     destination = os.path.join(output_dir, "PREDICTED.json")
