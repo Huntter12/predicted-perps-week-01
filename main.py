@@ -1,42 +1,39 @@
-"""Grader entrypoint for the predicted-perps-week-01 entry.
+"""Sandbox entrypoint carrying the bind receipt to the grader.
 
-The sandbox has no network and no secrets, and nothing this program
-writes is scored except one file: the bind-by-receipt PREDICTED.json
-must land at /output/PREDICTED.json byte-identical to /bot/PREDICTED.json
-(the grader runs this twice and compares). The live trading strategy
-is bot.py, which runs on the entrant's own machine; this file only
-carries the receipt across.
+The grading sandbox is offline and secret-free. Nothing written here
+is scored except /output/PREDICTED.json, which must match
+/bot/PREDICTED.json byte for byte across two runs. Trading happens
+elsewhere: bot.py runs on the entrant's machine against the live
+paper venue. This program is intentionally a faithful courier and
+nothing more.
 """
 
 import os
 import sys
 
+RECEIPT_SOURCE = "/bot/PREDICTED.json"
+OUTPUT_DIRECTORY = "/output"
+RECEIPT_DESTINATION = os.path.join(OUTPUT_DIRECTORY, "PREDICTED.json")
+
 
 def main() -> int:
-    # Paths are fixed by the harness contract, not configurable: the
-    # repository snapshot is mounted at /bot and the only scored
-    # output directory is /output. Keeping them literal here means
-    # the twice-run byte-identity check compares exactly the receipt
-    # that was committed, with no environment able to redirect it.
-    source = "/bot/PREDICTED.json"
-    output_dir = "/output"
-    destination = os.path.join(output_dir, "PREDICTED.json")
-    if not os.path.isfile(source):
-        print(f"missing {source}", file=sys.stderr)
+    if not os.path.isfile(RECEIPT_SOURCE):
+        print(f"missing {RECEIPT_SOURCE}", file=sys.stderr)
         return 1
-    with open(source, "rb") as handle:
-        payload = handle.read()
-    # Create the directory if needed and write only inside it. Never
-    # delete /output itself: in the grader it is a root-owned mount
-    # point, and removing it fails with EACCES.
-    os.makedirs(output_dir, exist_ok=True)
-    with open(destination, "wb") as handle:
-        handle.write(payload)
+    with open(RECEIPT_SOURCE, "rb") as stream:
+        receipt_bytes = stream.read()
+    # Write strictly inside the output directory. The directory
+    # itself is a root-owned mount point in the grader; removing or
+    # recreating it would fail, so it is only ever created if absent
+    # and its contents are the only thing touched.
+    os.makedirs(OUTPUT_DIRECTORY, exist_ok=True)
+    with open(RECEIPT_DESTINATION, "wb") as stream:
+        stream.write(receipt_bytes)
     try:
-        os.chmod(destination, 0o644)
+        os.chmod(RECEIPT_DESTINATION, 0o644)
     except OSError:
         pass
-    print(f"wrote {len(payload)} bytes to {destination}")
+    print(f"wrote {len(receipt_bytes)} bytes to {RECEIPT_DESTINATION}")
     return 0
 
 
