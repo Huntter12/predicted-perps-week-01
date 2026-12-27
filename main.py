@@ -1,35 +1,37 @@
-"""Sandbox entrypoint for predicted-perps-week-01.
+"""Grader entrypoint for the predicted-perps-week-01 entry.
 
-Runs network-isolated with no secrets. Its only job is to copy the
-bind-by-receipt file PREDICTED.json from /bot to /output byte-identically,
-twice-verifiable by the grader. The live trading bot is bot.py, which runs
-on the entrant's own machine against api.predicted.gg.
+The sandbox has no network and no secrets, and nothing this program
+writes is scored except one file: the bind-by-receipt PREDICTED.json
+must land at /output/PREDICTED.json byte-identical to /bot/PREDICTED.json
+(the grader runs this twice and compares). The live trading strategy
+is bot.py, which runs on the entrant's own machine; this file only
+carries the receipt across.
 """
 
 import os
-import shutil
 import sys
 
 
 def main() -> int:
-    src = "/bot/PREDICTED.json"
-    out_dir = "/output"
-    dst = os.path.join(out_dir, "PREDICTED.json")
-    if not os.path.isfile(src):
-        print(f"missing {src}", file=sys.stderr)
+    source = "/bot/PREDICTED.json"
+    output_dir = "/output"
+    destination = os.path.join(output_dir, "PREDICTED.json")
+    if not os.path.isfile(source):
+        print(f"missing {source}", file=sys.stderr)
         return 1
-    os.makedirs(out_dir, exist_ok=True)
-    # Write only inside the output directory; never remove the directory
-    # itself (in the grader it is a root-owned mount point).
-    with open(src, "rb") as fh:
-        data = fh.read()
-    with open(dst, "wb") as fh:
-        fh.write(data)
+    with open(source, "rb") as handle:
+        payload = handle.read()
+    # Create the directory if needed and write only inside it. Never
+    # delete /output itself: in the grader it is a root-owned mount
+    # point, and removing it fails with EACCES.
+    os.makedirs(output_dir, exist_ok=True)
+    with open(destination, "wb") as handle:
+        handle.write(payload)
     try:
-        os.chmod(dst, 0o644)
+        os.chmod(destination, 0o644)
     except OSError:
         pass
-    print(f"copied {len(data)} bytes to {dst}")
+    print(f"wrote {len(payload)} bytes to {destination}")
     return 0
 
 

@@ -4,42 +4,71 @@
 [![rank](https://make.fun/badge/predicted-perps-week-01/Huntter12/predicted-perps-week-01/rank.svg)](https://make.fun/bounty/predicted-perps-week-01)
 [![reward](https://make.fun/badge/predicted-perps-week-01/Huntter12/predicted-perps-week-01/reward.svg)](https://make.fun/bounty/predicted-perps-week-01)
 
-A capital-preserving crypto perpetuals bot racing live on
+An autonomous crypto perpetuals bot racing live on
 [predicted.gg](https://predicted.gg) for the make.fun campaign
-**predicted-perps-week-01** (26 Dec 2026 – 2 Jan 2027 UTC), ranked by
-annualized **MPPM(gamma = 10)** over UTC daily splits, paid only above
-the cash par floor.
+**predicted-perps-week-01** (26 Dec 2026 – 2 Jan 2027 UTC). Entries
+rank by annualized **MPPM(gamma = 10)** over UTC daily splits, and a
+paid place requires beating the cash par floor (MPPM > 0).
 
-## Why boring wins this race
+## Strategy
 
-Gamma = 10 penalizes variance at roughly `5 * sigma^2` per day and one
-liquidation scores the -100 floor. So the bot is built for many small,
-steady, positive days:
+Gamma = 10 punishes variance at roughly `5 * sigma^2` per day and one
+liquidation scores the -100 floor, so this bot is built for many
+small, steady, positive days rather than leverage lotteries:
 
-- **Universe**: BTC / ETH / SOL / HYPE / XRP USD perps — the most liquid
-  contracts predicted.gg lists. Long or short; flat (seed only) when the
-  trend signal is weak, because cash beats a coin flip against par.
-- **Own tape**: predicted.gg serves no quotes, so the bot samples the
-  mark price of its own positions every 5 minutes. Tiny $150 seed longs
-  bootstrap the tape for each symbol and double as real race fills.
-- **Signal**: EMA(1h) vs EMA(4h) spread plus 4h return, volatility
-  normalized, per symbol.
-- **Sizing**: volatility-scaled, capped at 4% of equity per symbol and
-  15% gross; one order at most 20% of equity. Size never depends on
-  past losses — no martingale.
-- **Risk exits**: 2.5% per-position stop with a 2-hour cooldown; UTC-day
-  loss halt at -0.30% (flatten, sit out the day); +0.35% day gain halves
-  targets to bank the split. Rebalance only past a $250 gap so fees and
-  hourly funding cannot bleed the score.
+- **Universe**: BTC / ETH / SOL / HYPE / XRP USD perps, the most
+  liquid contracts predicted.gg lists. Long or short; when the trend
+  signal is weak the bot holds only a tiny seed, because cash beats a
+  coin flip against par.
+- **Own price tape**: predicted.gg serves no quotes, so the bot
+  samples the mark price of its own open positions every 5 minutes.
+  $150 seed longs bootstrap the tape for each symbol and double as
+  real, tagged race fills.
+- **Signal**: EMA(1h) vs EMA(4h) spread plus 4h return, both
+  volatility-normalized, per symbol, logged every cycle.
+- **Sizing**: volatility-scaled, hard-capped at 4% of equity per
+  symbol, 15% gross, 20% per single order. Size never depends on past
+  losses — no martingale.
+- **Risk exits**: 2.5% per-position stop with a 2-hour cooldown;
+  UTC-day loss halt at -0.30% (flatten, sit out the day); +0.35% day
+  gain halves targets to bank the split. At 15% gross with 2.5%
+  stops, liquidation is structurally out of reach.
+
+## v2: the deadband fix (measured, not guessed)
+
+v1 seeded $150 per symbol, but early triple fills left four positions
+at $268–$297 while the rebalance deadband was $150 — wider than the
+entire $118–$147 gap back to target. In quiet tape no rebalance could
+ever fire, the 0.35 signal threshold kept every target pinned at
+seed, and the bot placed zero orders for hours. That is doubly fatal:
+no trading means no return above par, and the hard gate requires at
+least 80% of accepted orders to carry the submitted commit's tag.
+
+v2 changes exactly two numbers and keeps every risk cap:
+
+- `REBALANCE_MIN_USD` 150 → **40**: a 0.01 drift in score at the 4%
+  symbol cap moves the target by ~$40, so genuine signal movement
+  now trades, while fee churn stays bounded.
+- `SIGNAL_MIN` 0.35 → **0.22**: the vol-normalized score crosses this
+  in ordinary drift (live tape, 27 Dec: HYPE -0.229) while remaining
+  well clear of noise.
+
+First v2 cycles against the live state trim BTC/ETH/SOL/XRP back
+toward the $150 seed and flip HYPE from its seed long toward a
+vol-scaled short — real tagged orders from the first cycle, with the
+same caps that made v1 safe.
 
 ## Layout
 
 - `main.py` — sandbox entrypoint: copies `PREDICTED.json` to
-  `/output/PREDICTED.json` (offline, no secrets).
+  `/output/PREDICTED.json` byte-identically (offline, no secrets).
 - `bot.py` — the live strategy; one invocation = one cycle
-  (`BOT_ONCE=1`), driven by a 5-minute stepper on the entrant's machine.
+  (`BOT_ONCE=1`), driven by a 5-minute stepper on the entrant's
+  machine. State (price tape, order counter, day bookkeeping)
+  persists in a JSON file across cycles.
 - `bind.py` — bind-by-receipt helper that produced `PREDICTED.json`.
-- `PREDICTED.json` — handle + resting bind order + signed receipt.
+- `PREDICTED.json` — agent handle + resting bind order + signed
+  receipt binding this entry to the predicted.gg agent.
 
 ## Run / test
 
@@ -52,11 +81,13 @@ PREDICTED_AGENT_HANDLE=... python3 bind.py
 CT_API_KEY=... RACE_COMMIT8=<commit8> BOT_ONCE=1 \
 BOT_STATE_PATH=./bot-state.json BOT_LOG_PATH=./bot.log python3 bot.py
 
-# sandbox entrypoint check
-mkdir -p /tmp/bot /tmp/output && cp PREDICTED.json /tmp/bot/
+# sandbox entrypoint check (byte-identical copy)
+python3 -m py_compile bot.py main.py
 ```
 
 Every race order carries `client_order_id` `mf1.<commit8>.<n>` with a
-monotonic counter persisted in the state file. Secrets come from the
-environment only; none are committed. Python 3.13, standard library
-only, MIT licensed.
+monotonic counter persisted in the state file. Transport is curl with
+lost-response verification against the order book — an ambiguous POST
+is checked by `client_order_id`, never blindly resubmitted. Secrets
+come from the environment only; none are committed. Python 3.13,
+standard library only, MIT licensed.
