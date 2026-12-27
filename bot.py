@@ -45,10 +45,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -95,21 +94,49 @@ class Client:
         self.key = api_key
 
     def call(self, method: str, path: str, payload: dict | None = None):
-        data = None if payload is None else json.dumps(payload).encode()
-        req = urllib.request.Request(
-            f"{API}{path}", data=data, method=method,
-            headers={"Authorization": f"Bearer {self.key}", "User-Agent": UA,
-                     "Content-Type": "application/json",
-                     "Accept": "application/json"})
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.status, json.loads(resp.read().decode() or "{}")
-        except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", "replace")
+        # curl transport: urllib intermittently drops connections to this
+        # API from the entrant's machine; curl is proven reliable there.
+        # GETs retry on transport failure. A POST whose response is lost
+        # is ambiguous, so it is verified against GET /v1/orders by
+        # client_order_id before any retry — never blind-resubmitted.
+        for attempt in range(3):
+            cmd = ["curl", "-sS", "-m", "30", "-X", method,
+                   "-H", f"Authorization: Bearer {self.key}",
+                   "-H", f"User-Agent: {UA}",
+                   "-H", "Content-Type: application/json",
+                   "-w", "\n%{http_code}"]
+            if payload is not None:
+                cmd += ["--data-binary", json.dumps(payload)]
+            cmd.append(f"{API}{path}")
             try:
-                return exc.code, json.loads(body)
-            except json.JSONDecodeError:
-                return exc.code, {"raw": body[:300]}
+                proc = subprocess.run(cmd, capture_output=True, text=True,
+                                      timeout=40)
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                log(f"transport error {method} {path}: {exc!r}")
+                proc = None
+            if proc is not None and proc.returncode == 0 and proc.stdout.strip():
+                body, _, code = proc.stdout.rpartition("\n")
+                try:
+                    return int(code), json.loads(body or "{}")
+                except (ValueError, json.JSONDecodeError):
+                    return 0, {"raw": body[:300]}
+            if method == "POST" and payload and payload.get("client_order_id"):
+                found = self._order_exists(payload["client_order_id"])
+                if found is True:
+                    log(f"POST {path} response lost but order "
+                        f"{payload['client_order_id']} is on the book")
+                    return 200, {"verified_existing": True}
+                if found is None:
+                    return 0, {"raw": "transport failure, existence unknown"}
+            time.sleep(2 * (attempt + 1))
+        return 0, {"raw": "transport failure after retries"}
+
+    def _order_exists(self, client_order_id: str):
+        status, body = self.call("GET", "/v1/orders?limit=50")
+        if status != 200:
+            return None
+        items = body.get("items") or body.get("orders") or []
+        return any(o.get("client_order_id") == client_order_id for o in items)
 
 
 def fnum(value, default=0.0) -> float:
