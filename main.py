@@ -1,11 +1,10 @@
-"""Sandbox entrypoint carrying the bind receipt to the grader.
+"""Sandbox entrypoint: carry the bind receipt to the grader.
 
-The grading sandbox is offline and secret-free. Nothing written here
-is scored except /output/PREDICTED.json, which must match
+The grading sandbox is offline and secret-free. Nothing written
+here is scored except /output/PREDICTED.json, which must match
 /bot/PREDICTED.json byte for byte across two runs. Trading happens
 elsewhere: bot.py runs on the entrant's machine against the live
-paper venue. This program is intentionally a faithful courier and
-nothing more.
+paper venue. This program is a faithful courier and nothing more.
 """
 
 import os
