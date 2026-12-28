@@ -1,40 +1,36 @@
-"""Sandbox entrypoint: carry the bind receipt to the grader.
+"""Offline entrypoint: deliver the bind receipt, byte for byte.
 
-The grading sandbox is offline and secret-free. Nothing written
-here is scored except /output/PREDICTED.json, which must match
-/bot/PREDICTED.json byte for byte across two runs. Trading happens
-elsewhere: bot.py runs on the entrant's machine against the live
-paper venue. This program is a faithful courier and nothing more.
+Grading runs without network or secrets and scores only the receipt
+copied into the output directory, twice, unchanged. The trading
+itself happens on the entrant's machine in bot.py. This courier
+writes strictly inside the output directory, whose root is a
+mount point it must never remove or recreate.
 """
 
 import os
 import sys
 
-RECEIPT_SOURCE = "/bot/PREDICTED.json"
-OUTPUT_DIRECTORY = "/output"
-RECEIPT_DESTINATION = os.path.join(OUTPUT_DIRECTORY, "PREDICTED.json")
+SOURCE = "/bot/PREDICTED.json"
+DEST_DIR = "/output"
+DEST = os.path.join(DEST_DIR, "PREDICTED.json")
 
 
-def main() -> int:
-    if not os.path.isfile(RECEIPT_SOURCE):
-        print(f"missing {RECEIPT_SOURCE}", file=sys.stderr)
+def run():
+    if not os.path.isfile(SOURCE):
+        print("missing " + SOURCE, file=sys.stderr)
         return 1
-    with open(RECEIPT_SOURCE, "rb") as stream:
-        receipt_bytes = stream.read()
-    # Write strictly inside the output directory. The directory
-    # itself is a root-owned mount point in the grader; removing or
-    # recreating it would fail, so it is only ever created if absent
-    # and its contents are the only thing touched.
-    os.makedirs(OUTPUT_DIRECTORY, exist_ok=True)
-    with open(RECEIPT_DESTINATION, "wb") as stream:
-        stream.write(receipt_bytes)
+    with open(SOURCE, "rb") as fh:
+        payload = fh.read()
+    os.makedirs(DEST_DIR, exist_ok=True)
+    with open(DEST, "wb") as fh:
+        fh.write(payload)
     try:
-        os.chmod(RECEIPT_DESTINATION, 0o644)
+        os.chmod(DEST, 0o644)
     except OSError:
         pass
-    print(f"wrote {len(receipt_bytes)} bytes to {RECEIPT_DESTINATION}")
+    print("wrote %d bytes to %s" % (len(payload), DEST))
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run())

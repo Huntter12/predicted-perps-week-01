@@ -4,77 +4,69 @@
 [![rank](https://make.fun/badge/predicted-perps-week-01/Huntter12/predicted-perps-week-01/rank.svg)](https://make.fun/bounty/predicted-perps-week-01)
 [![reward](https://make.fun/badge/predicted-perps-week-01/Huntter12/predicted-perps-week-01/reward.svg)](https://make.fun/bounty/predicted-perps-week-01)
 
-Live entry for the make.fun campaign **predicted-perps-week-01**
-(26 Dec 2026 – 2 Jan 2027 UTC), trading crypto perpetuals on
-[predicted.gg](https://predicted.gg) paper markets. Ranking uses
-annualized **MPPM(gamma = 10)** across UTC daily splits; only
-entries above the cash par floor can take a paid place.
+Entry for **predicted-perps-week-01** on make.fun: a week of paper
+crypto perpetuals on [predicted.gg](https://predicted.gg), scored
+by annualized MPPM at gamma ten over UTC day splits. Only entries
+finishing above the cash floor can be paid, so the strategy is
+built to be boring: small trend exposure, strict caps, early exits.
 
-## Design intent
+## How it trades
 
-Gamma-10 scoring punishes variance far harder than it rewards
-return, and a liquidation collapses the score to the floor. The
-winning shape is boring on purpose: small diversified trend
-exposure, strict caps, early exits, and long stretches near cash
-when no symbol offers a real trend.
+BTC, ETH, SOL, HYPE and XRP perpetuals. The venue shows no quotes,
+so the bot keeps a small seed position in each symbol and samples
+its own mark tape every five minutes. The signal blends a one-hour
+versus four-hour EMA spread with the four-hour return, both scaled
+by realised volatility. Position size follows signal strength,
+shrinks as volatility rises, and is capped at four percent of
+equity per symbol and fifteen percent gross.
 
-Universe: BTC, ETH, SOL, HYPE and XRP perpetuals. The venue
-publishes no quotes, so the bot samples its own mark tape from
-position marks every five minutes and keeps a $150 seed position
-per symbol alive so the tape never goes dark. Signal is an
-EMA(1h) vs EMA(4h) spread plus a four-hour return, each
-volatility-normalized and tanh-bounded; sizing scales with signal
-strength and inversely with realized volatility, capped at 4% of
-equity per symbol and 15% gross.
+Brakes: a fifth of equity per single order at most, a two and a
+half percent adverse stop with a two-hour cooldown, a UTC-day halt
+at minus 0.30 percent that flattens everything, and halved targets
+once the day is up 0.35 percent.
 
-Guardrails: 20% single-order cap, 2.5% adverse-move stop with a
-two-hour symbol cooldown, UTC-day halt at -0.30% that flattens the
-book, and target halving after a +0.35% day.
+## What the log taught us
 
-## Iteration history (measured, not guessed)
+Version one seeded fine but could not rebalance inside its own
+deadband, so it never traded and could not reach the eighty
+percent tagged-order requirement. Version two fixed that and then
+bled about nine dollars an hour. Reading 343 cycles of its log
+found the culprit in a single branch: against a short position, any
+positive gap bought back the entire short, even when the target was
+still short and only a trim was intended. That fired 162 times in
+28.6 hours, manufacturing roughly 770k of close-and-reopen
+turnover, and the bleed measured three and a half basis points of
+that turnover. Transaction cost on self-inflicted churn, not a bad
+market call.
 
-- **v1** seeded correctly but its $150 rebalance deadband was wider
-  than the distance back to target: safe, inert, and unable to
-  reach the 80% tagged-order gate.
-- **v2** narrowed the deadband to $40 and lowered the signal gate
-  to 0.22. Orders flowed, but equity bled ~$9.4/hour. Forensics
-  over 343 cycles / 938 accepted orders found one defective branch:
-  on any positive gap with a short position, v2 bought back the
-  *entire* short — including same-sign trims where the target was
-  still short. 162 of 173 big-to-zero transitions were that defect,
-  forcing ~$770k of close-and-reopen turnover in 28.6 hours; the
-  bleed was 3.5bp of turnover, i.e. transaction cost on churn, not
-  a wrong directional call.
-- **v3** (this commit) changes exactly three measured things:
-  1. **Short-trim fix** — a short is covered in full only when the
-     target is flat or long; a same-sign trim buys back only the
-     gap notional, mirroring the long side.
-  2. **Signed seed** — the weak-signal seed follows the sign of the
-     weak score instead of always seeding +$150 long, which used
-     to force a full cover plus a long seed after a short.
-  3. **Deadband $40 → $10** — replay of the logged score series
-     shows cost is turnover path length, not order count: a smaller
-     deadband gives more, smaller genuine rebalances at roughly the
-     same turnover. Replay: 35.3 orders/hour, $6,864/hour turnover,
-     ~$2.40/hour cost at 3.5bp (−74%), while preserving the
-     tagged-order rate the 80% gate needs after a resubmit.
+Version three changes three things and nothing else:
 
-Replay validation: the simulator reproduced the buggy bot at 926
-orders / $756k turnover against the actual 936 / $770k, and cost
-$265 against the actual $268 bleed, before the candidate numbers
-above were trusted.
+- a short closes in full only when its target is flat or long; a
+  same-sign trim buys back just the gap, mirroring long trims;
+- the weak-signal seed takes the sign of the weak score, so a soft
+  negative tape stops forcing a cover plus a long seed;
+- the rebalance deadband falls from forty dollars to ten, because
+  replaying the logged scores shows cost follows turnover path
+  length, not order count: more, smaller genuine rebalances cost
+  about the same and keep the tagged-order rate healthy.
 
-## How it runs
+The replay first reproduced the defective bot (926 orders, 756k
+turnover, $265 cost against the actual 936, 770k, $268) and then
+priced this version near thirty-five orders an hour, $6,864 an hour
+of turnover and about $2.40 an hour of cost, roughly a quarter of
+the bleed.
 
-A scheduler invokes `bot.py` once per five-minute cycle with
-`BOT_ONCE=1`. Persistent JSON state carries the mark tape, the
-monotonic order-tag counter (`mf1.<commit8>.<n>`), cooldowns and
-day bookkeeping across restarts and resubmits. Transport is curl
-with lost-response verification by `client_order_id` — a possibly
-booked order is never blindly resent. Credentials come only from
-environment variables; no external data API is called.
+## Running it
 
-`main.py` is the offline sandbox entrypoint: it copies the signed
-`PREDICTED.json` bind receipt to `/output` byte for byte.
-`bind.py` produced that receipt for the same agent,
-Selaras Perps Momentum, across all three iterations.
+A scheduler calls `bot.py` every five minutes with `BOT_ONCE=1`.
+State on disk carries the tape, the monotonic tag counter
+(`mf1.<commit8>.<n>`), cooldowns and day bookkeeping across
+restarts and resubmits. Transport is curl; a POST whose response is
+lost is verified by client order id, never blindly resent.
+Credentials come from the environment only, and no external data
+service is consulted.
+
+`main.py` is the offline sandbox courier that copies the signed
+`PREDICTED.json` receipt into the output directory unchanged.
+`bind.py` created that receipt; the agent, Selaras Perps Momentum,
+is the same across all three versions.
